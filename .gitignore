@@ -1,0 +1,26 @@
+# ==========================================
+# DADOS DA PESQUISA (NÃO SUBIR PARA O GITHUB)
+# ==========================================
+# Ignora as pastas com os textos do Transkribus e do padrão-ouro
+htr/
+referencia/
+
+# ==========================================
+# RELATÓRIOS GERADOS AUTOMATICAMENTE
+# ==========================================
+# Ignora os resultados para não sujar o repositório
+relatorio_corpus_lote.csv
+resumo_global.txt
+grafico_erros_htr.png
+
+# ==========================================
+# LIXO DO PYTHON E DO SISTEMA OPERACIONAL
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.DS_Store
+Thumbs.db

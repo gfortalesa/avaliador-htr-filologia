@@ -1,0 +1,184 @@
+import unicodedata
+import re
+import csv
+import os
+from datetime import datetime
+import jiwer
+import matplotlib.pyplot as plt
+
+# ====================================================================
+# 1. ÁREA DE PERSONALIZAÇÃO DO PESQUISADOR
+# ====================================================================
+# Configure abaixo as pastas e as regras de expansão do seu corpus.
+
+PASTA_HTR = "htr"
+PASTA_REF = "referencia"
+
+# Substituições simples (Texto Exato : Texto Novo)
+SUBSTITUICOES_SIMPLES = {
+    "ꝑa": "pera",
+    "v. R.": "vosa reverendissima",
+    "V. A": "vosa alteza",
+    "xpo": "christo",
+    "xp̄o": "christo",
+    "ihu": "jhesus"
+}
+
+# Substituições complexas usando Expressões Regulares (Regex)
+SUBSTITUICOES_REGEX = [
+    (r"ꝑa\s+q[\u0300-\u036f]", "pera que"),
+    (r"porq[\u0300-\u036f]", "porque"),
+    (r"\bq\b", "que")
+]
+
+# Limite de tolerância de erro para acionar o alerta de revisão no relatório
+LIMITE_TOLERANCIA_WER = 20.0
+
+# ====================================================================
+# 2. MOTOR DO CÓDIGO (Não é necessário alterar daqui para baixo)
+# ====================================================================
+
+def expandir_abreviacoes(texto):
+    for padrao, substituto in SUBSTITUICOES_REGEX:
+        texto = re.sub(padrao, substituto, texto)
+    for antigo, novo in SUBSTITUICOES_SIMPLES.items():
+        texto = texto.replace(antigo, novo)
+    return texto
+
+def remover_acentos(texto):
+    texto = unicodedata.normalize("NFD", texto)
+    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    return texto
+
+def limpar_texto(texto):
+    texto = texto.lower()
+    texto = remover_acentos(texto)
+    texto = re.sub(r"[^\w\s]", "", texto)
+    return texto
+
+def iniciar_analise():
+    resultados = []
+    soma_palavras = soma_subs = soma_ins = soma_del = soma_chars = soma_dist = 0
+
+    if not os.path.exists(PASTA_HTR): os.makedirs(PASTA_HTR)
+    if not os.path.exists(PASTA_REF): os.makedirs(PASTA_REF)
+
+    arquivos = [f for f in os.listdir(PASTA_HTR) if f.endswith('.txt')]
+
+    if not arquivos:
+        print(f"Nenhum arquivo .txt encontrado na pasta '{PASTA_HTR}'.")
+        return
+
+    print(f"Iniciando análise de {len(arquivos)} arquivos...\n")
+
+    for arquivo in arquivos:
+        caminho_htr = os.path.join(PASTA_HTR, arquivo)
+        caminho_ref = os.path.join(PASTA_REF, arquivo)
+
+        if not os.path.exists(caminho_ref):
+            print(f"⚠️ Ignorado: '{arquivo}' (Falta o arquivo na pasta '{PASTA_REF}')")
+            continue
+
+        with open(caminho_htr, "r", encoding="utf-8") as f:
+            texto_htr = unicodedata.normalize("NFC", f.read())
+        with open(caminho_ref, "r", encoding="utf-8") as f:
+            texto_ref = unicodedata.normalize("NFC", f.read())
+
+        texto_htr = limpar_texto(expandir_abreviacoes(texto_htr))
+        texto_ref = limpar_texto(texto_ref)
+
+        if not texto_ref.strip():
+            print(f"⚠️ Ignorado: '{arquivo}' (Arquivo de referência está vazio após limpeza)")
+            continue
+
+        # Cálculo WER (Por Arquivo) - Solução atualizada para jiwer 3.0+
+        resultado_wer = jiwer.process_words(texto_ref, texto_htr)
+        total_palavras = len(texto_ref.split()) 
+        substituicoes = resultado_wer.substitutions
+        insercoes = resultado_wer.insertions
+        delecoes = resultado_wer.deletions
+        wer = resultado_wer.wer * 100
+
+        # Cálculo CER (Por Arquivo) - Solução atualizada para jiwer 3.0+
+        resultado_cer = jiwer.process_characters(texto_ref, texto_htr)
+        total_chars = len(texto_ref) 
+        distancia = resultado_cer.substitutions + resultado_cer.insertions + resultado_cer.deletions
+        cer = resultado_cer.cer * 100
+
+        alerta_revisao = "⚠️ SIM" if wer > LIMITE_TOLERANCIA_WER else "OK"
+
+        resultados.append([
+            arquivo, total_palavras, substituicoes, insercoes, delecoes, 
+            round(wer, 2), total_chars, distancia, round(cer, 2), alerta_revisao
+        ])
+        
+        soma_palavras += total_palavras
+        soma_subs += substituicoes
+        soma_ins += insercoes
+        soma_del += delecoes
+        soma_chars += total_chars
+        soma_dist += distancia
+        
+        print(f"✅ {arquivo} processado! (WER: {wer:.2f}% | CER: {cer:.2f}%)")
+
+    # ======================================
+    # EXPORTAÇÃO (CSV, TXT E GRÁFICO)
+    # ======================================
+    if resultados:
+        data_execucao = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        wer_global = (soma_subs + soma_ins + soma_del) / soma_palavras * 100 if soma_palavras > 0 else 0
+        cer_global = (soma_dist / soma_chars) * 100 if soma_chars > 0 else 0
+
+        resultados.append([]) 
+        resultados.append([
+            "MÉDIA_GERAL_CORPUS", soma_palavras, soma_subs, soma_ins, soma_del, 
+            round(wer_global, 2), soma_chars, soma_dist, round(cer_global, 2), ""
+        ])
+
+        nome_csv = "relatorio_corpus_lote.csv"
+        with open(nome_csv, "w", newline="", encoding="utf-8") as csvfile:
+            writer = csv.writer(csvfile)
+            writer.writerow([
+                "Arquivo", "Total_Palavras", "Substituicoes", "Insercoes", "Delecoes", 
+                "WER_percent", "Total_Caracteres", "Distancia_Levenshtein", "CER_percent", "Revisao_Manual"
+            ])
+            writer.writerows(resultados)
+
+        with open("resumo_global.txt", "w", encoding="utf-8") as f:
+            f.write("=================================\n")
+            f.write("RESUMO GLOBAL DO CORPUS HTR\n")
+            f.write("=================================\n")
+            f.write(f"Data da análise: {data_execucao}\n")
+            f.write(f"Documentos processados: {len(arquivos)}\n\n")
+            f.write(f"WER Médio (Palavras): {wer_global:.2f}%\n")
+            f.write(f"CER Médio (Caracteres): {cer_global:.2f}%\n")
+
+        dados_grafico = [linha for linha in resultados if len(linha) > 0 and linha[0] != "MÉDIA_GERAL_CORPUS"]
+        nomes_arquivos = [linha[0] for linha in dados_grafico]
+        taxas_wer = [linha[5] for linha in dados_grafico]
+        taxas_cer = [linha[8] for linha in dados_grafico]
+
+        plt.figure(figsize=(12, 6))
+        plt.scatter(nomes_arquivos, taxas_wer, color='red', label='WER (%)', alpha=0.8, edgecolors='black')
+        plt.scatter(nomes_arquivos, taxas_cer, color='blue', label='CER (%)', alpha=0.8, edgecolors='black')
+        plt.axhline(y=LIMITE_TOLERANCIA_WER, color='gray', linestyle='--', label=f'Limite Tolerância ({LIMITE_TOLERANCIA_WER}%)')
+
+        plt.title("Taxa de Erro do Modelo HTR por Documento", fontsize=14)
+        plt.xlabel("Documentos Analisados", fontsize=12)
+        plt.ylabel("Taxa de Erro (%)", fontsize=12)
+        plt.xticks(rotation=45, ha='right', fontsize=9)
+        plt.legend()
+        plt.tight_layout()
+        
+        nome_grafico = "grafico_erros_htr.png"
+        plt.savefig(nome_grafico, dpi=300)
+
+        print("\n=================================")
+        print("ANÁLISE DE LOTE CONCLUÍDA")
+        print("=================================")
+        print(f"WER Global: {wer_global:.2f}% | CER Global: {cer_global:.2f}%")
+        print(f"Arquivos gerados: '{nome_csv}', 'resumo_global.txt' e '{nome_grafico}'")
+
+if __name__ == "__main__":
+    iniciar_analise()

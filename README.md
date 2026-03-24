@@ -29,7 +29,7 @@ Para rodar o script, seu projeto deve ter a seguinte estrutura:
 ```text
 seu_repositorio/
 │
-├── avaliador_htr.py         # O script principal
+├── analise-htr.py           # O script principal
 ├── htr/                     # Pasta com os arquivos .txt gerados pelo Transkribus
 └── referencia/              # Pasta com os arquivos .txt revisados (Padrão-Ouro)
 ```
@@ -38,7 +38,7 @@ seu_repositorio/
 
 ## ⚙️ Como Personalizar para o seu Corpus
 
-Abra o arquivo `avaliador_htr.py` e edite a **ÁREA DE PERSONALIZAÇÃO**. Você não precisa entender de programação avançada para adaptar o script ao seu corpus.
+Abra o arquivo `analise-htr.py` e edite a **ÁREA DE PERSONALIZAÇÃO**. Você não precisa entender de programação avançada para adaptar o script ao seu corpus.
 
 1. **Substituições Simples:** Adicione termos no dicionário `SUBSTITUICOES_SIMPLES` (ex: `"xpo": "christo"`).
 2. **Substituições via Regex:** Adicione padrões na lista `SUBSTITUICOES_REGEX` para lidar com variações de diacríticos e espaçamentos.
@@ -49,7 +49,7 @@ Abra o arquivo `avaliador_htr.py` e edite a **ÁREA DE PERSONALIZAÇÃO**. Você
 Após configurar suas pastas e personalizar suas abreviações, basta rodar o script no terminal:
 
 ```bash
-python avaliador_htr.py
+python analise-htr.py
 ```
 
 ## 📊 Saídas Geradas
